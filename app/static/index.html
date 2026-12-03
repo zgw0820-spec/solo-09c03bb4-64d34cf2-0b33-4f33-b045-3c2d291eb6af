@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>质检盒固件 · 工作区布局核对器</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark">QC</div>
+        <div>
+          <h1>质检盒固件 · 工作区布局核对器</h1>
+          <p class="subtitle">ONNX 静态 float32 ｜ 仅不广播 Add / Relu ｜ NumPy 按算子顺序在填写布局中实跑</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="demoBtn" class="btn btn-ghost" type="button">加载内置示例</button>
+        <a class="btn btn-ghost" href="/docs" target="_blank" rel="noopener">API 文档</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 规则说明 -->
+    <section class="rules-card">
+      <h2>布局判定规则</h2>
+      <ul class="rules-list">
+        <li><span class="rule-tag tag-bound">越界</span>每个张量段 <code>[offset, offset + 元素数×4)</code> 必须落在工作区 <code>[0, 工作区字节数)</code> 内。</li>
+        <li><span class="rule-tag tag-conflict">冲突</span>不同张量的区间不得重叠；越界或冲突都会指出<strong>张量与算子</strong>。</li>
+        <li><span class="rule-tag tag-add">Add</span>Add 的输出段必须与本步两个输入段<strong>完全分开</strong>，禁止共用或覆盖。</li>
+        <li><span class="rule-tag tag-relu">Relu 原地</span>仅当本步是该输入的<strong>最后一次读取</strong>（之后无任何算子/分支再读它）时，Relu 才可让输出与输入<strong>同段覆盖整段</strong>。</li>
+        <li><span class="rule-tag tag-branch">分支</span>供后续分支读取的张量，不能被更早的写入提前覆盖。</li>
+      </ul>
+    </section>
+
+    <!-- 第一步：上传模型 -->
+    <section class="card" id="uploadCard">
+      <div class="card-head">
+        <span class="step-no">1</span>
+        <h2>上传自包含 ONNX 模型</h2>
+        <span class="hint">单输入 / 单输出 / 静态形状 / float32 / 算子仅限 Add、Relu（Add 不广播）</span>
+      </div>
+      <div id="dropzone" class="dropzone" tabindex="0">
+        <input type="file" id="modelFile" accept=".onnx,application/octet-stream" hidden />
+        <div class="dropzone-inner">
+          <div class="dz-icon">⬆</div>
+          <p><strong>点击选择</strong> 或把 <code>.onnx</code> 文件拖到这里</p>
+          <p class="muted" id="fileName">尚未选择文件</p>
+        </div>
+      </div>
+      <div id="inspectStatus" class="inline-status" hidden></div>
+
+      <div id="modelPanel" hidden>
+        <div class="meta-grid" id="modelMeta"></div>
+
+        <div class="panel-cols">
+          <div class="panel">
+            <h3>算子顺序（按模型图中的节点顺序执行）</h3>
+            <ol class="node-list" id="nodeList"></ol>
+          </div>
+          <div class="panel">
+            <h3>模型策略检查</h3>
+            <div id="issueList" class="issue-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第二步：填写布局与试跑输入 -->
+    <section class="card" id="layoutCard" hidden>
+      <div class="card-head">
+        <span class="step-no">2</span>
+        <h2>填写工作区布局与试跑输入</h2>
+        <div class="head-btns">
+          <button id="autoLayoutBtn" class="btn btn-small" type="button">一键紧凑排布</button>
+          <button id="fillInputBtn" class="btn btn-small" type="button">填充示例数值</button>
+        </div>
+      </div>
+
+      <div class="form-grid">
+        <label class="field field-wide">
+          <span class="field-label">工作区字节数 <code>workspace_bytes</code></span>
+          <input type="number" id="workspaceBytes" min="1" step="1" placeholder="例如 64" />
+          <span class="field-help">固件为该工作区分配的总字节数；float32 每个元素占 4 字节。</span>
+        </label>
+
+        <label class="field field-wide">
+          <span class="field-label">试跑输入 <code>input</code>（对应模型唯一输入 <code id="inputNameHint">—</code>）</span>
+          <textarea id="trialInput" rows="2" spellcheck="false"
+            placeholder='JSON 数组，形状需与模型输入一致，例如 [-2, 1, -3, 4]；也支持空格/逗号分隔的数字'></textarea>
+          <span class="field-help" id="inputShapeHint">请先上传模型以获取输入形状。</span>
+        </label>
+      </div>
+
+      <h3 class="table-title">张量字节偏移（按模型解析出的全部工作区张量）</h3>
+      <div class="table-wrap">
+        <table class="tensor-table">
+          <thead>
+            <tr>
+              <th>张量名</th><th>角色</th><th>形状</th><th>字节数</th>
+              <th>字节偏移</th><th>建议</th><th>读取于算子</th>
+            </tr>
+          </thead>
+          <tbody id="tensorRows"></tbody>
+        </table>
+      </div>
+      <p class="muted small">
+        偏移留空表示该张量不放入字节工作区（仅图输入支持：试跑输入将以宿主数组参与运算）；
+        所有算子输出张量必须填写偏移。偏移需 4 字节对齐。
+      </p>
+    </section>
+
+    <!-- 第三步：运行 -->
+    <section class="card action-card" id="runCard" hidden>
+      <div class="card-head">
+        <span class="step-no">3</span>
+        <h2>校验布局并实际运行</h2>
+        <button id="runBtn" class="btn btn-primary" type="button">▶ 按算子顺序用 NumPy 运行</button>
+      </div>
+      <div id="runProgress" class="run-progress" hidden>
+        <div class="progress-head">
+          <span id="execCount" class="exec-count">已执行算子 0 / 0</span>
+          <span id="runVerdict" class="verdict"></span>
+        </div>
+        <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
+        <ol class="step-timeline" id="stepTimeline"></ol>
+      </div>
+      <div id="resultPanel"></div>
+    </section>
+
+    <footer class="footer">
+      <span>QC Workspace Layout Checker · FastAPI + NumPy + ONNX · 所有计算在服务端完成，模型与数据不出本机容器</span>
+    </footer>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

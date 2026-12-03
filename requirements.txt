@@ -1,0 +1,6 @@
+# 运行时依赖（版本与本仓库自测环境一致，Python 3.11）
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+numpy==2.4.6
+onnx==1.23.2

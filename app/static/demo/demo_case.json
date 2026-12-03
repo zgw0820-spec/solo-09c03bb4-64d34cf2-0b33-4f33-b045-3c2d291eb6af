@@ -1,0 +1,23 @@
+{
+  "filename": "quality_box_demo.onnx",
+  "title": "质检盒示例：Relu → Add(+1 偏置) → Relu",
+  "workspace_bytes": 64,
+  "offsets": {
+    "r1": 0,
+    "a1": 16,
+    "y": 32
+  },
+  "input": [
+    -2.0,
+    1.0,
+    -3.0,
+    4.0
+  ],
+  "expected_output": [
+    1.0,
+    2.0,
+    1.0,
+    5.0
+  ],
+  "expected_executed_ops": 3
+}

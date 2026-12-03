@@ -1,0 +1,20 @@
+services:
+  qc-layout-checker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: qc-layout-checker:1.0.0
+    container_name: qc-layout-checker
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5); raise SystemExit(0 if r.status == 200 else 1)"
+      interval: 15s
+      timeout: 8s
+      retries: 5
+      start_period: 10s

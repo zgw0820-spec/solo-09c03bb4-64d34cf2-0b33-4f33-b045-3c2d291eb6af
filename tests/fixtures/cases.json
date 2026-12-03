@@ -1,0 +1,563 @@
+[
+  {
+    "id": "seq_disjoint_ok",
+    "title": "顺序三算子、偏移互不相交（图输入走宿主数组）→ 成功，输出正确",
+    "model_file": "seq_disjoint_ok.onnx",
+    "raw_file": null,
+    "workspace_bytes": 64,
+    "offsets": {
+      "r1": 0,
+      "a1": 16,
+      "y": 32
+    },
+    "input": [
+      -1.0,
+      2.0,
+      -3.0,
+      4.0
+    ],
+    "expect_ok": true,
+    "expected_code": null,
+    "expected_executed": 3,
+    "expected_output": [
+      1.0,
+      3.0,
+      1.0,
+      5.0
+    ],
+    "expect_tensor": null,
+    "expect_operator_contains": null
+  },
+  {
+    "id": "seq_input_staged_ok",
+    "title": "连图输入也分配工作区偏移并拷入 → 同样成功",
+    "model_file": "seq_input_staged_ok.onnx",
+    "raw_file": null,
+    "workspace_bytes": 64,
+    "offsets": {
+      "x": 0,
+      "r1": 16,
+      "a1": 32,
+      "y": 48
+    },
+    "input": [
+      -1.0,
+      2.0,
+      -3.0,
+      4.0
+    ],
+    "expect_ok": true,
+    "expected_code": null,
+    "expected_executed": 3,
+    "expected_output": [
+      1.0,
+      3.0,
+      1.0,
+      5.0
+    ],
+    "expect_tensor": null,
+    "expect_operator_contains": null
+  },
+  {
+    "id": "inplace_relu_last_read_ok",
+    "title": "Relu 输出与唯一输入同段，且本步是最后一次读取 → 合法原地写",
+    "model_file": "inplace_relu_last_read_ok.onnx",
+    "raw_file": null,
+    "workspace_bytes": 16,
+    "offsets": {
+      "t": 0,
+      "r": 0
+    },
+    "input": [
+      -5.0,
+      0.0,
+      3.0,
+      -1.0
+    ],
+    "expect_ok": true,
+    "expected_code": null,
+    "expected_executed": 2,
+    "expected_output": [
+      0.0,
+      2.0,
+      5.0,
+      1.0
+    ],
+    "expect_tensor": null,
+    "expect_operator_contains": null
+  },
+  {
+    "id": "branch_inplace_early_overwrite_bad",
+    "title": "分支仍读取 t 时 Relu 同段覆盖 → 拒绝并指出张量 t 与 Relu/后续 Add",
+    "model_file": "branch_inplace_early_overwrite_bad.onnx",
+    "raw_file": null,
+    "workspace_bytes": 48,
+    "offsets": {
+      "t": 0,
+      "u": 0,
+      "v": 16,
+      "y": 32
+    },
+    "input": [
+      1.0,
+      2.0,
+      3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "RELU_INPLACE_NOT_LAST_READ",
+    "expected_executed": 1,
+    "expected_output": null,
+    "expect_tensor": "t",
+    "expect_operator_contains": "#1 Relu"
+  },
+  {
+    "id": "add_output_alias_bad",
+    "title": "Add 输出与本步输入同段 → 拒绝 ADD_OUTPUT_ALIAS",
+    "model_file": "add_output_alias_bad.onnx",
+    "raw_file": null,
+    "workspace_bytes": 16,
+    "offsets": {
+      "r": 0,
+      "a": 0
+    },
+    "input": [
+      -1.0,
+      2.0,
+      -3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "ADD_OUTPUT_ALIAS",
+    "expected_executed": 1,
+    "expected_output": null,
+    "expect_tensor": "r",
+    "expect_operator_contains": "#1 Add"
+  },
+  {
+    "id": "oob_at_last_op_bad",
+    "title": "末算子输出偏移越界 → 拒绝 OUT_OF_BOUNDS，已执行 2",
+    "model_file": "oob_at_last_op_bad.onnx",
+    "raw_file": null,
+    "workspace_bytes": 64,
+    "offsets": {
+      "r1": 0,
+      "a1": 16,
+      "y": 100
+    },
+    "input": [
+      -1.0,
+      2.0,
+      -3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "OUT_OF_BOUNDS",
+    "expected_executed": 2,
+    "expected_output": null,
+    "expect_tensor": "y",
+    "expect_operator_contains": "#2 Relu"
+  },
+  {
+    "id": "oob_at_first_op_bad",
+    "title": "首算子输出段就超出工作区 → 拒绝 OUT_OF_BOUNDS，已执行 0",
+    "model_file": "oob_at_first_op_bad.onnx",
+    "raw_file": null,
+    "workspace_bytes": 8,
+    "offsets": {
+      "r1": 0,
+      "a1": 16,
+      "y": 32
+    },
+    "input": [
+      -1.0,
+      2.0,
+      -3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "OUT_OF_BOUNDS",
+    "expected_executed": 0,
+    "expected_output": null,
+    "expect_tensor": "r1",
+    "expect_operator_contains": "#0 Relu"
+  },
+  {
+    "id": "unrelated_region_overlap_bad",
+    "title": "末 Relu 输出与更早的无关张量 r1 同段 → 冲突 REGION_OVERLAP",
+    "model_file": "unrelated_region_overlap_bad.onnx",
+    "raw_file": null,
+    "workspace_bytes": 64,
+    "offsets": {
+      "r1": 0,
+      "a1": 16,
+      "y": 0
+    },
+    "input": [
+      -1.0,
+      2.0,
+      -3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "REGION_OVERLAP",
+    "expected_executed": 2,
+    "expected_output": null,
+    "expect_tensor": "r1",
+    "expect_operator_contains": "#2 Relu"
+  },
+  {
+    "id": "branch_diamond_disjoint_ok",
+    "title": "菱形分支共享 p，全部段不相交 → 分支读取不被覆盖，输出正确",
+    "model_file": "branch_diamond_disjoint_ok.onnx",
+    "raw_file": null,
+    "workspace_bytes": 64,
+    "offsets": {
+      "p": 0,
+      "q": 16,
+      "r": 32,
+      "y": 48
+    },
+    "input": [
+      -1.0,
+      2.0,
+      -3.0,
+      4.0
+    ],
+    "expect_ok": true,
+    "expected_code": null,
+    "expected_executed": 4,
+    "expected_output": [
+      3.0,
+      7.0,
+      3.0,
+      11.0
+    ],
+    "expect_tensor": null,
+    "expect_operator_contains": null
+  },
+  {
+    "id": "relu_partial_alias_bad",
+    "title": "Relu 输出与输入段部分重叠（偏移相差 4）→ RELU_PARTIAL_ALIAS",
+    "model_file": "relu_partial_alias_bad.onnx",
+    "raw_file": null,
+    "workspace_bytes": 32,
+    "offsets": {
+      "t": 0,
+      "r": 4
+    },
+    "input": [
+      -5.0,
+      0.0,
+      3.0,
+      -1.0
+    ],
+    "expect_ok": false,
+    "expected_code": "RELU_PARTIAL_ALIAS",
+    "expected_executed": 1,
+    "expected_output": null,
+    "expect_tensor": "t",
+    "expect_operator_contains": "#1 Relu"
+  },
+  {
+    "id": "alignment_bad",
+    "title": "偏移非 4 字节对齐 → ALIGNMENT",
+    "model_file": "alignment_bad.onnx",
+    "raw_file": null,
+    "workspace_bytes": 64,
+    "offsets": {
+      "r1": 2,
+      "a1": 16,
+      "y": 32
+    },
+    "input": [
+      -1.0,
+      2.0,
+      -3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "ALIGNMENT",
+    "expected_executed": 0,
+    "expected_output": null,
+    "expect_tensor": null,
+    "expect_operator_contains": null
+  },
+  {
+    "id": "missing_offset_bad",
+    "title": "中间/输出张量漏填偏移 → MISSING_OFFSET（首算子已执行）",
+    "model_file": "missing_offset_bad.onnx",
+    "raw_file": null,
+    "workspace_bytes": 64,
+    "offsets": {
+      "r1": 0
+    },
+    "input": [
+      -1.0,
+      2.0,
+      -3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "MISSING_OFFSET",
+    "expected_executed": 1,
+    "expected_output": null,
+    "expect_tensor": "a1",
+    "expect_operator_contains": "#1 Add"
+  },
+  {
+    "id": "overlap_staged_graph_input_bad",
+    "title": "末算子输出与已载入工作区的图输入同段、但并非读取该输入 → 冲突指向图输入 x",
+    "model_file": "overlap_staged_graph_input_bad.onnx",
+    "raw_file": null,
+    "workspace_bytes": 64,
+    "offsets": {
+      "x": 0,
+      "r1": 16,
+      "a1": 32,
+      "y": 0
+    },
+    "input": [
+      -1.0,
+      2.0,
+      -3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "REGION_OVERLAP",
+    "expected_executed": 2,
+    "expected_output": null,
+    "expect_tensor": "x",
+    "expect_operator_contains": "#2 Relu"
+  },
+  {
+    "id": "identity_zero_ops_ok",
+    "title": "零算子恒等图（输入即输出、不填偏移）→ 已执行 0，输出等于试跑输入",
+    "model_file": "identity_zero_ops_ok.onnx",
+    "raw_file": null,
+    "workspace_bytes": 16,
+    "offsets": {},
+    "input": [
+      -1.0,
+      2.0,
+      -3.0,
+      4.0
+    ],
+    "expect_ok": true,
+    "expected_code": null,
+    "expected_executed": 0,
+    "expected_output": [
+      -1.0,
+      2.0,
+      -3.0,
+      4.0
+    ],
+    "expect_tensor": null,
+    "expect_operator_contains": null
+  },
+  {
+    "id": "inplace_graph_input_last_read_ok",
+    "title": "单 Relu 对图输入 x 同段原地覆盖，x 仅此一次读取 → 合法",
+    "model_file": "inplace_graph_input_last_read_ok.onnx",
+    "raw_file": null,
+    "workspace_bytes": 16,
+    "offsets": {
+      "x": 0,
+      "y": 0
+    },
+    "input": [
+      -1.0,
+      2.0,
+      -3.0,
+      4.0
+    ],
+    "expect_ok": true,
+    "expected_code": null,
+    "expected_executed": 1,
+    "expected_output": [
+      0.0,
+      2.0,
+      0.0,
+      4.0
+    ],
+    "expect_tensor": null,
+    "expect_operator_contains": null
+  },
+  {
+    "id": "inplace_graph_input_branch_bad",
+    "title": "图输入 x 之后还被 Add 分支读取时，首步 Relu 同段覆盖 x → 拒绝",
+    "model_file": "inplace_graph_input_branch_bad.onnx",
+    "raw_file": null,
+    "workspace_bytes": 48,
+    "offsets": {
+      "x": 0,
+      "r": 0,
+      "z": 16,
+      "y": 32
+    },
+    "input": [
+      -1.0,
+      2.0,
+      -3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "RELU_INPLACE_NOT_LAST_READ",
+    "expected_executed": 0,
+    "expected_output": null,
+    "expect_tensor": "x",
+    "expect_operator_contains": "#0 Relu"
+  },
+  {
+    "id": "model_conv_rejected",
+    "title": "含 Conv 算子 → OP_NOT_ALLOWED",
+    "model_file": "model_conv_rejected.onnx",
+    "raw_file": null,
+    "workspace_bytes": 64,
+    "offsets": {},
+    "input": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "expect_ok": false,
+    "expected_code": "OP_NOT_ALLOWED",
+    "expected_executed": 0,
+    "expected_output": null,
+    "expect_tensor": null,
+    "expect_operator_contains": "#0 Conv"
+  },
+  {
+    "id": "model_broadcast_add_rejected",
+    "title": "Add 输入形状不同（广播）→ BROADCAST_NOT_ALLOWED",
+    "model_file": "model_broadcast_add_rejected.onnx",
+    "raw_file": null,
+    "workspace_bytes": 64,
+    "offsets": {},
+    "input": [
+      1.0,
+      2.0,
+      3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "BROADCAST_NOT_ALLOWED",
+    "expected_executed": 0,
+    "expected_output": null,
+    "expect_tensor": null,
+    "expect_operator_contains": null
+  },
+  {
+    "id": "model_two_inputs_rejected",
+    "title": "两个图输入 → MODEL_INPUT_COUNT",
+    "model_file": "model_two_inputs_rejected.onnx",
+    "raw_file": null,
+    "workspace_bytes": 64,
+    "offsets": {},
+    "input": [
+      1.0,
+      2.0,
+      3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "MODEL_INPUT_COUNT",
+    "expected_executed": 0,
+    "expected_output": null,
+    "expect_tensor": null,
+    "expect_operator_contains": null
+  },
+  {
+    "id": "model_fp16_rejected",
+    "title": "float16 张量 → MODEL_DTYPE",
+    "model_file": "model_fp16_rejected.onnx",
+    "raw_file": null,
+    "workspace_bytes": 64,
+    "offsets": {},
+    "input": [
+      1.0,
+      2.0,
+      3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "MODEL_DTYPE",
+    "expected_executed": 0,
+    "expected_output": null,
+    "expect_tensor": null,
+    "expect_operator_contains": null
+  },
+  {
+    "id": "model_dynamic_rejected",
+    "title": "动态形状维度 → MODEL_DYNAMIC_SHAPE",
+    "model_file": "model_dynamic_rejected.onnx",
+    "raw_file": null,
+    "workspace_bytes": 64,
+    "offsets": {},
+    "input": [
+      1.0,
+      2.0,
+      3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "MODEL_DYNAMIC_SHAPE",
+    "expected_executed": 0,
+    "expected_output": null,
+    "expect_tensor": null,
+    "expect_operator_contains": null
+  },
+  {
+    "id": "model_external_data_rejected",
+    "title": "引用外部权重文件 → MODEL_EXTERNAL_DATA",
+    "model_file": "model_external_data_rejected.onnx",
+    "raw_file": null,
+    "workspace_bytes": 64,
+    "offsets": {},
+    "input": [
+      1.0,
+      2.0,
+      3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "MODEL_EXTERNAL_DATA",
+    "expected_executed": 0,
+    "expected_output": null,
+    "expect_tensor": null,
+    "expect_operator_contains": null
+  },
+  {
+    "id": "model_garbage_bytes_rejected",
+    "title": "上传非 ONNX 字节 → MODEL_PARSE（HTTP 400 信封）",
+    "model_file": null,
+    "raw_file": "model_garbage_bytes_rejected.bin",
+    "workspace_bytes": 64,
+    "offsets": {},
+    "input": [
+      1.0,
+      2.0,
+      3.0,
+      4.0
+    ],
+    "expect_ok": false,
+    "expected_code": "MODEL_PARSE",
+    "expected_executed": 0,
+    "expected_output": null,
+    "expect_tensor": null,
+    "expect_operator_contains": null
+  }
+]
