@@ -36,6 +36,28 @@
       </ul>
     </section>
 
+    <!-- 工作区缓冲池状态 -->
+    <section class="card pool-card" id="poolCard">
+      <div class="card-head">
+        <h2>试跑工作区缓冲池（单进程）</h2>
+        <span class="hint">在用与空闲缓冲都按实际容量计入总占用；同尺寸空闲缓冲直接复用</span>
+        <div class="head-btns">
+          <button id="poolRefreshBtn" class="btn btn-small" type="button">刷新状态</button>
+        </div>
+      </div>
+      <div class="pool-grid" id="poolStats">
+        <span class="meta-chip">总上限 <b id="poolCapacity">—</b></span>
+        <span class="meta-chip">已记账 <b id="poolUsed">—</b></span>
+        <span class="meta-chip">剩余可申请 <b id="poolAvailable">—</b></span>
+        <span class="meta-chip">在用缓冲 <b id="poolInUse">—</b> 块</span>
+        <span class="meta-chip">空闲缓冲 <b id="poolIdle">—</b> 块</span>
+      </div>
+      <div class="pool-bar" title="缓冲池占用（含空闲与在用）">
+        <div id="poolFill" class="pool-fill"></div>
+      </div>
+      <p class="muted small" id="poolDetail">尚未加载缓冲池状态。</p>
+    </section>
+
     <!-- 第一步：上传模型 -->
     <section class="card" id="uploadCard">
       <div class="card-head">

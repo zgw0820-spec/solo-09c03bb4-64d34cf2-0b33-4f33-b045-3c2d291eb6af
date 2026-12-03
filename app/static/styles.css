@@ -249,6 +249,26 @@ code, .mono { font-family: var(--mono); font-size: .92em; background: #f0f3f9; p
 
 .footer { text-align: center; color: var(--muted); font-size: 12px; padding: 8px 0 4px; }
 
+/* ---------- workspace pool ---------- */
+.pool-card .head-btns { margin-left: auto; }
+.pool-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.pool-bar { height: 10px; background: #e8edf5; border-radius: 99px; overflow: hidden; }
+.pool-fill {
+  height: 100%; width: 0;
+  background: linear-gradient(90deg, #2b6cb0, #38a169);
+  border-radius: 99px; transition: width .3s ease;
+}
+.pool-fill.full { background: linear-gradient(90deg, #d97706, #b91c1c); }
+.reuse-badge {
+  margin-top: 10px; border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 600;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.reuse-badge.reused { background: #e0f2fe; border: 1px solid #7dd3fc; color: #075985; }
+.reuse-badge.fresh { background: #f1f5f9; border: 1px solid #cbd5e1; color: #334155; }
+.reuse-badge code { background: #fff; }
+.result-banner.fail.pool-exhausted { border-color: #f0d9b5; background: var(--warn-soft); }
+.result-banner.fail.pool-exhausted .result-title { color: var(--warn); }
+
 .spinner {
   width: 15px; height: 15px; border: 2px solid rgba(255,255,255,.45); border-top-color: #fff;
   border-radius: 50%; display: inline-block; animation: spin .7s linear infinite;

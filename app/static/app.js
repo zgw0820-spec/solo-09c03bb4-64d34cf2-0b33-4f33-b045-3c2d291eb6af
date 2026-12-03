@@ -35,6 +35,14 @@ const els = {
   progressFill: $("progressFill"),
   stepTimeline: $("stepTimeline"),
   resultPanel: $("resultPanel"),
+  poolRefreshBtn: $("poolRefreshBtn"),
+  poolCapacity: $("poolCapacity"),
+  poolUsed: $("poolUsed"),
+  poolAvailable: $("poolAvailable"),
+  poolInUse: $("poolInUse"),
+  poolIdle: $("poolIdle"),
+  poolFill: $("poolFill"),
+  poolDetail: $("poolDetail"),
 };
 
 // ---------------------------------------------------------------------------
@@ -69,6 +77,46 @@ async function postForm(url, form) {
   try { data = text ? JSON.parse(text) : null; } catch { data = { ok: false, error: { message: "服务端返回了非 JSON 内容：" + text.slice(0, 300) } }; }
   return { httpStatus: resp.status, data };
 }
+
+// ---------------------------------------------------------------------------
+// 工作区缓冲池状态
+// ---------------------------------------------------------------------------
+function formatBytes(n) {
+  if (n == null) return "—";
+  if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + " MiB";
+  if (n >= 1024) return (n / 1024).toFixed(1) + " KiB";
+  return n + " B";
+}
+
+async function refreshPoolStats() {
+  try {
+    const resp = await fetch("/api/workspace");
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const s = await resp.json();
+    els.poolCapacity.textContent = formatBytes(s.capacity_bytes);
+    els.poolUsed.textContent = formatBytes(s.used_bytes);
+    els.poolAvailable.textContent = formatBytes(s.available_bytes);
+    els.poolInUse.textContent = String(s.in_use_buffer_count);
+    els.poolIdle.textContent = String(s.idle_buffer_count);
+    const pct = s.capacity_bytes ? Math.min(100, (s.used_bytes / s.capacity_bytes) * 100) : 0;
+    els.poolFill.style.width = pct.toFixed(1) + "%";
+    els.poolFill.classList.toggle("full", pct >= 95);
+    const idleText = s.idle_buffer_sizes.length
+      ? "空闲块容量 " + s.idle_buffer_sizes.map((b) => b + " B").join("、")
+      : "无空闲块";
+    const busyText = s.in_use_buffers.length
+      ? "在用 " + s.in_use_buffers.map((b) => `#${b.id}（申请 ${b.requested_bytes} B / 实际 ${b.capacity_bytes} B）`).join("、")
+      : "无在用块";
+    els.poolDetail.textContent = `${idleText}；${busyText}。空闲与在用均按实际容量记账。`;
+    return s;
+  } catch (err) {
+    els.poolDetail.textContent = "缓冲池状态获取失败：" + err.message;
+    return null;
+  }
+}
+
+els.poolRefreshBtn.addEventListener("click", refreshPoolStats);
+document.addEventListener("DOMContentLoaded", refreshPoolStats);
 
 // ---------------------------------------------------------------------------
 // 上传 / 解析
@@ -340,6 +388,29 @@ async function runCheck() {
   els.runBtn.classList.remove("running");
   els.runBtn.innerHTML = "▶ 按算子顺序用 NumPy 运行";
 
+  // 缓冲池两类容量错误：单轮超上限（400）与暂时被其它试跑占满（503）分开提示
+  const errCode = data.error?.code;
+  if (out.httpStatus === 503 && errCode === "WORKSPACE_TEMP_FULL") {
+    els.execCount.textContent = `已执行算子 0 / ${state.inspect.model.nodes.length}`;
+    els.progressFill.style.width = "0%";
+    els.runVerdict.textContent = "⏳ 工作区暂时占满";
+    els.runVerdict.className = "verdict fail";
+    renderTimeline([], state.inspect.model.nodes.length, 0, "pending");
+    renderPoolExhausted(data);
+    refreshPoolStats();
+    return;
+  }
+  if (out.httpStatus === 400 && errCode === "WORKSPACE_EXCEEDS_CAP") {
+    els.execCount.textContent = `已执行算子 0 / ${state.inspect.model.nodes.length}`;
+    els.progressFill.style.width = "0%";
+    els.runVerdict.textContent = "✕ 单轮工作区超过总上限";
+    els.runVerdict.className = "verdict fail";
+    renderTimeline([], state.inspect.model.nodes.length, 0, "pending");
+    renderFailure(data, "单轮申请超过工作区总上限（不是暂时占用，调小工作区或调大服务端上限后再试）");
+    refreshPoolStats();
+    return;
+  }
+
   const total = data.total_ops ?? state.inspect.model.nodes.length;
   const executed = data.executed_ops ?? 0;
   const requestError = out.httpStatus === 400;
@@ -358,6 +429,40 @@ async function runCheck() {
     renderFailure(data);
     if (!requestError) highlightConflictRows(data.error);
   }
+  refreshPoolStats();
+}
+
+function renderBufferBadge(data) {
+  const b = data.buffer;
+  if (!b) return "";
+  if (b.reused) {
+    const larger = b.borrowed_larger
+      ? `（缓冲实际容量 ${b.capacity_bytes} B 大于本轮申请 ${b.requested_bytes} B，越界仍按 ${b.requested_bytes} B 裁决）`
+      : "";
+    return `<div class="reuse-badge reused">♻ 本轮复用空闲工作区缓冲
+      <code>#${b.reused_lease_id ?? b.lease_id}</code>（申请 ${b.requested_bytes} B / 实际 ${b.capacity_bytes} B）${escapeHtml(larger)}</div>`;
+  }
+  return `<div class="reuse-badge fresh">🆕 本轮新分配工作区缓冲
+    <code>#${b.lease_id}</code>（${b.capacity_bytes} B），结束后回收到缓冲池供后续试跑复用</div>`;
+}
+
+function renderPoolExhausted(data) {
+  const e = data.error || {};
+  const d = e.details || {};
+  const chips = [];
+  chips.push(`<span class="error-chip error-code-chip">${escapeHtml(e.code || "WORKSPACE_TEMP_FULL")}</span>`);
+  if (d.requested_bytes != null) chips.push(`<span class="error-chip">本轮申请 <b>${d.requested_bytes}</b> B</span>`);
+  if (d.pool_capacity_bytes != null) chips.push(`<span class="error-chip">池总上限 <b>${d.pool_capacity_bytes}</b> B</span>`);
+  if (d.currently_used_bytes != null) chips.push(`<span class="error-chip">当前已记账 <b>${d.currently_used_bytes}</b> B</span>`);
+  if (d.in_use_buffers != null) chips.push(`<span class="error-chip">在用 <b>${d.in_use_buffers}</b> 块 / 空闲 <b>${d.idle_buffers ?? 0}</b> 块</span>`);
+  els.resultPanel.innerHTML = `
+    <div class="result-banner fail pool-exhausted">
+      <div class="result-title">⏳ 工作区缓冲池暂时被其它试跑占满（HTTP 503）</div>
+      <p class="result-msg">${escapeHtml(e.message || "容量暂时不足。")}</p>
+      <p class="result-msg muted small">这不是“单轮超过上限”：本轮申请 ${escapeHtml(String(d.requested_bytes ?? "?"))} B
+        没有超过池总上限 ${escapeHtml(String(d.pool_capacity_bytes ?? "?"))} B，等其它试跑归还缓冲后重试即可。</p>
+      <div class="error-meta">${chips.join("")}</div>
+    </div>`;
 }
 
 function renderTimeline(steps, total, executed, mode, error) {
@@ -397,6 +502,7 @@ function renderSuccess(data) {
   els.resultPanel.innerHTML = `
     <div class="result-banner ok">
       <div class="result-title">✓ 布局核对通过：所有算子已按顺序在填写的工作区中由 NumPy 实际执行</div>
+      ${renderBufferBadge(data)}
       <p class="result-msg">共执行 <b>${data.executed_ops}</b> 个算子；工作区大小 ${data.workspace_bytes} 字节；
         模型输出张量 <code>${escapeHtml(out.name)}</code> 形状 ${escapeHtml(shapeText(out.shape))}。
         ${inplace.length ? `其中 <b>${inplace.length}</b> 次 Relu 满足“最后一次读取”并安全原地覆盖整段。` : "本次布局未使用原地覆盖。"}
@@ -417,7 +523,7 @@ function renderSuccess(data) {
   `;
 }
 
-function renderFailure(data) {
+function renderFailure(data, bannerNote) {
   const e = data.error || {};
   const chips = [];
   chips.push(`<span class="error-chip error-code-chip">${escapeHtml(e.code || "ERROR")}</span>`);
@@ -433,10 +539,13 @@ function renderFailure(data) {
          <b>模型策略问题：</b>
          <ul>${data.issues.map((i) => `<li><code>${escapeHtml(i.code)}</code> ${escapeHtml(i.message)}</li>`).join("")}</ul>
        </div>` : "";
+  const noteHtml = bannerNote ? `<p class="result-msg muted small">${escapeHtml(bannerNote)}</p>` : "";
   els.resultPanel.innerHTML = `
     <div class="result-banner fail">
       <div class="result-title">✕ 布局不可用：检查在第 ${(data.executed_ops ?? 0) + 1} 个算子附近中止</div>
+      ${renderBufferBadge(data)}
       <p class="result-msg">${escapeHtml(e.message || "未知布局错误")}</p>
+      ${noteHtml}
       <div class="error-meta">${chips.join("")}</div>
       ${detailHtml}
     </div>

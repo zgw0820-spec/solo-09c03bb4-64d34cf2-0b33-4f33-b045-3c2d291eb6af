@@ -612,16 +612,35 @@ def _ranges_overlap(a: tuple[int, int], b: tuple[int, int]) -> bool:
 
 
 class LayoutEngine:
-    """在一块 bytearray 工作区上，按算子顺序做布局规则校验 + NumPy 实际执行。"""
+    """在一块 bytearray 工作区上，按算子顺序做布局规则校验 + NumPy 实际执行。
+
+    ``buffer`` 可选：传入时直接复用调用方（缓冲池）借来的 bytearray，引擎
+    不再自行分配；此时 ``workspace_bytes`` 仍是本轮**申请/填写**的逻辑工作区
+    大小，越界裁决一律以它为准——即使缓冲的实际容量更大，也不会因为“物理
+    上放得下”而放行越界段。
+    """
 
     def __init__(self, graph: ModelGraph, workspace_bytes: int,
-                 offsets: dict[str, int], trial_input: np.ndarray):
+                 offsets: dict[str, int], trial_input: np.ndarray,
+                 buffer: bytearray | None = None):
         self.g = graph
         self.workspace_size = workspace_bytes
         self.offsets = dict(offsets)
         self.trial_input = trial_input
 
-        self.workspace = bytearray(workspace_bytes)
+        if buffer is not None:
+            if not isinstance(buffer, bytearray):
+                raise TypeError("复用的工作区缓冲必须是 bytearray。")
+            if len(buffer) < workspace_bytes:
+                raise ValueError(
+                    f"复用缓冲实际容量 {len(buffer)} 字节，小于本轮申请的 "
+                    f"{workspace_bytes} 字节。"
+                )
+            self.workspace = buffer
+            self.buffer_external = True
+        else:
+            self.workspace = bytearray(workspace_bytes)
+            self.buffer_external = False
         self._memoryview = memoryview(self.workspace)
         self.views: dict[str, np.ndarray] = {}
         self.values: dict[str, np.ndarray] = {}
@@ -896,7 +915,12 @@ class LayoutEngine:
 
 
 def run_check(graph: ModelGraph, workspace_bytes: int,
-              offsets: dict[str, int], trial_input: np.ndarray) -> dict[str, Any]:
-    """完整执行一次布局核对并返回可 JSON 序列化的结果字典。"""
-    engine = LayoutEngine(graph, workspace_bytes, offsets, trial_input)
+              offsets: dict[str, int], trial_input: np.ndarray,
+              buffer: bytearray | None = None) -> dict[str, Any]:
+    """完整执行一次布局核对并返回可 JSON 序列化的结果字典。
+
+    传入 ``buffer`` 时复用该 bytearray 作为工作区（缓冲池场景）；越界仍按
+    ``workspace_bytes``（本轮申请字节数）裁决，与缓冲实际容量无关。
+    """
+    engine = LayoutEngine(graph, workspace_bytes, offsets, trial_input, buffer=buffer)
     return engine.run()
